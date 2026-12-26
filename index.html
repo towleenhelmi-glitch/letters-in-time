@@ -1,122 +1,325 @@
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Letters in Time</title>
 <style>
 *{box-sizing:border-box}
-body{
- margin:0;background:#111;color:#eee;
- font-family:Georgia,serif;padding:30px 20px;
-}
-header{text-align:center;margin:35px 0 45px}
-header small{letter-spacing:4px;color:#aaa}
-h1{font-size:38px;font-weight:normal;margin:18px 0}
-p{color:#aaa;line-height:1.7}
-main{max-width:520px;margin:auto}
-.panel{
- background:#1c1c1c;border:1px solid #383838;
- border-radius:14px;padding:22px;margin-bottom:25px
-}
-label{display:block;margin:17px 0 8px;color:#bbb}
-input,textarea{
- width:100%;padding:13px;background:#111;
- color:white;border:1px solid #444;border-radius:8px;
- font:inherit
-}
-textarea{height:130px;resize:vertical}
-button{
- background:#eee;color:#111;border:0;
- padding:13px 20px;border-radius:8px;
- font-weight:bold;cursor:pointer;margin-top:18px
-}
-.letter{
- border:1px solid #444;padding:20px;
- border-radius:12px;margin:15px 0;
- background:#191919
-}
+body{margin:0;background:#111;color:#eee;font-family:Arial,sans-serif;padding:24px}
+main{max-width:650px;margin:35px auto}
+h1{font-family:Georgia,serif;font-weight:normal;letter-spacing:2px;text-align:center}
+.sub{text-align:center;color:#999;margin-bottom:35px}
+.card{background:#1b1b1b;border:1px solid #333;border-radius:14px;padding:20px;margin:16px 0}
+input,textarea,button{width:100%;padding:13px;margin:8px 0;border-radius:8px;font:inherit}
+input,textarea{background:#111;border:1px solid #444;color:white}
+textarea{min-height:130px;resize:vertical}
+button{background:#eee;color:#111;border:0;cursor:pointer;font-weight:bold}
+button.secondary{background:#333;color:#eee}
+button:disabled{opacity:.5}
+small,.muted{color:#999}
+.hidden{display:none!important}
+.letter{border-top:1px solid #333;padding:15px 0}
 .letter h3{font-weight:normal}
-.date{font-size:13px;color:#aaa}
-footer{text-align:center;color:#777;margin:50px 0}
+.status{color:#aaa;font-size:14px}
+#message{white-space:pre-wrap;line-height:1.8}
 </style>
 </head>
 <body>
-<header>
- <small>A LITTLE SPACE FOR MEMORIES</small>
- <h1>Letters in Time</h1>
- <p>Some words are meant for another time.</p>
-</header>
-
 <main>
- <section class="panel">
-  <h2>Write a letter ✉</h2>
-  <label>Letter title</label>
-  <input id="title" placeholder="A letter for you...">
-  <label>Your letter</label>
-  <textarea id="message" placeholder="Write your thoughts here..."></textarea>
-  <label>Open on</label>
-  <input id="date" type="date">
-  <button onclick="saveLetter()">Seal my letter</button>
- </section>
+<h1>Letters in Time</h1>
+<p class="sub">Some words are meant for another time.</p>
 
- <h2>Your letters</h2>
- <div id="letters"></div>
+<section id="auth" class="card">
+<h2>Welcome</h2>
+<input id="email" type="email" placeholder="Email address">
+<input id="password" type="password" placeholder="Password">
+<button id="signup">Create account</button>
+<button id="login" class="secondary">Log in</button>
+<p id="authStatus" class="muted"></p>
+<button id="verify" class="secondary hidden">Send verification email</button>
+</section>
+
+<section id="app" class="hidden">
+<div class="card">
+<p id="userInfo" class="muted"></p>
+<button id="logout" class="secondary">Log out</button>
+</div>
+
+<div id="unverified" class="card hidden">
+<h3>Verify your email first</h3>
+<p class="muted">Check your inbox, verify your email, then log in again.</p>
+<button id="resend">Send verification email</button>
+</div>
+
+<div id="workspace" class="hidden">
+<div class="card">
+<h2>Write a letter</h2>
+<input id="recipient" type="email" placeholder="Recipient's verified email">
+<input id="letterTitle" maxlength="100" placeholder="Letter title">
+<textarea id="letterBody" placeholder="Write your letter..."></textarea>
+<label class="muted">Unlock date and time</label>
+<input id="openAt" type="datetime-local">
+<button id="send">Seal this letter</button>
+<p id="sendStatus" class="muted"></p>
+</div>
+
+<div class="card">
+<h2>Letters sent</h2>
+<div id="sentList"></div>
+</div>
+
+<div class="card">
+<h2>Letters for you</h2>
+<div id="receivedList"></div>
+<button id="refresh" class="secondary">Refresh letters</button>
+</div>
+</div>
+</section>
+
+<div id="reader" class="card hidden">
+<button id="back" class="secondary">← Back</button>
+<h2 id="readTitle"></h2>
+<p id="readDate" class="muted"></p>
+<p id="message"></p>
+</div>
 </main>
 
-<footer>Made with love · Letters in Time</footer>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import {
+ getAuth, createUserWithEmailAndPassword,
+ signInWithEmailAndPassword, signOut,
+ sendEmailVerification, onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+import {
+ getFirestore, collection, doc, writeBatch,
+ query, where, getDocs, getDoc, Timestamp
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
-<script>
-let letters=JSON.parse(localStorage.getItem("letters")||"[]");
+const firebaseConfig = {
+ apiKey: "AIzaSyAU_wPNaK6MtAWCu-8XMCrn7Lz6Cchusx8",
+ authDomain: "letters-in-time.firebaseapp.com",
+ projectId: "letters-in-time",
+ storageBucket: "letters-in-time.firebasestorage.app",
+ messagingSenderId: "621936303650",
+ appId: "1:621936303650:web:b40fd1921f6b0973a8f47b",
+ measurementId: "G-6B4CK1SPFZ"
+};
 
-function saveLetter(){
- const title=document.getElementById("title").value.trim();
- const message=document.getElementById("message").value.trim();
- const date=document.getElementById("date").value;
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
 
- if(!title||!message||!date){
-  alert("Please fill in all fields.");
-  return;
- }
- if(new Date(date+"T23:59:59")<new Date()){
-  alert("Choose a future date.");
-  return;
- }
+const $ = id => document.getElementById(id);
+let currentUser = null;
 
- letters.push({title,message,date});
- localStorage.setItem("letters",JSON.stringify(letters));
- document.getElementById("title").value="";
- document.getElementById("message").value="";
- document.getElementById("date").value="";
- showLetters();
+function show(id){$(id).classList.remove("hidden")}
+function hide(id){$(id).classList.add("hidden")}
+function dateText(timestamp){
+ return timestamp.toDate().toLocaleString();
+}
+function errorText(error){
+ return error?.message || "Something went wrong.";
 }
 
-function showLetters(){
- const area=document.getElementById("letters");
- area.innerHTML="";
- letters.forEach((letter,index)=>{
-  const opened=new Date(letter.date+"T00:00:00")<=new Date();
-  const card=document.createElement("div");
-  card.className="letter";
+$("signup").onclick = async () => {
+ try {
+  const cred = await createUserWithEmailAndPassword(
+   auth, $("email").value.trim(), $("password").value
+  );
+  await sendEmailVerification(cred.user);
+  $("authStatus").textContent = "Account created. Verify your email, then log in.";
+ } catch(e){ $("authStatus").textContent = errorText(e); }
+};
 
-  const heading=document.createElement("h3");
-  heading.textContent="✉ "+letter.title;
-  card.appendChild(heading);
+$("login").onclick = async () => {
+ try {
+  await signInWithEmailAndPassword(
+   auth, $("email").value.trim(), $("password").value
+  );
+  $("authStatus").textContent = "";
+ } catch(e){ $("authStatus").textContent = errorText(e); }
+};
 
-  const date=document.createElement("div");
-  date.className="date";
-  date.textContent="Opening date: "+letter.date;
-  card.appendChild(date);
+$("verify").onclick = async () => {
+ try {
+  await sendEmailVerification(auth.currentUser);
+  $("authStatus").textContent = "Verification email sent.";
+ } catch(e){ $("authStatus").textContent = errorText(e); }
+};
 
-  const content=document.createElement("p");
-  content.textContent=opened?letter.message:"🔒 Sealed until "+letter.date;
-  card.appendChild(content);
+$("resend").onclick = $("verify").onclick;
 
-  area.appendChild(card);
- });
+$("logout").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, async user => {
+ currentUser = user;
+ hide("reader");
+ if(!user){
+  show("auth"); hide("app");
+  return;
+ }
+ hide("auth"); show("app");
+ $("userInfo").textContent = user.email;
+ if(!user.emailVerified){
+  show("unverified"); hide("workspace");
+  return;
+ }
+ hide("unverified"); show("workspace");
+ await loadLetters();
+});
+
+$("send").onclick = async () => {
+ const recipientEmail = $("recipient").value.trim().toLowerCase();
+ const title = $("letterTitle").value.trim();
+ const body = $("letterBody").value.trim();
+ const dateValue = $("openAt").value;
+ const openDate = new Date(dateValue);
+
+ if(!recipientEmail || !title || !body || !dateValue){
+  $("sendStatus").textContent = "Fill in all fields first.";
+  return;
+ }
+ if(Number.isNaN(openDate.getTime()) || openDate <= new Date()){
+  $("sendStatus").textContent = "Choose a future date and time.";
+  return;
+ }
+ if(recipientEmail === currentUser.email.toLowerCase()){
+  $("sendStatus").textContent = "Enter the recipient's email.";
+  return;
+ }
+
+ $("send").disabled = true;
+ $("sendStatus").textContent = "Sealing your letter...";
+
+ try {
+  const id = doc(collection(db,"letterMeta")).id;
+  const metaRef = doc(db,"letterMeta",id);
+  const contentRef = doc(db,"letterContent",id);
+  const openAt = Timestamp.fromDate(openDate);
+
+  const batch = writeBatch(db);
+  batch.set(metaRef,{
+   senderUid: currentUser.uid,
+   recipientEmail,
+   openAt,
+   createdAt: Timestamp.now()
+  });
+  batch.set(contentRef,{
+   senderUid: currentUser.uid,
+   recipientEmail,
+   openAt,
+   title,
+   body
+  });
+  await batch.commit();
+
+  $("sendStatus").textContent = "Your letter has been sealed.";
+  $("recipient").value = "";
+  $("letterTitle").value = "";
+  $("letterBody").value = "";
+  $("openAt").value = "";
+  await loadLetters();
+ } catch(e){
+  $("sendStatus").textContent = errorText(e);
+ } finally {
+  $("send").disabled = false;
+ }
+};
+
+async function loadLetters(){
+ if(!currentUser?.emailVerified) return;
+ $("sentList").textContent = "Loading...";
+ $("receivedList").textContent = "Loading...";
+
+ try {
+  const sentQuery = query(
+   collection(db,"letterContent"),
+   where("senderUid","==",currentUser.uid)
+  );
+  const receivedQuery = query(
+   collection(db,"letterMeta"),
+   where("recipientEmail","==",currentUser.email.toLowerCase())
+  );
+
+  const [sentSnap, receivedSnap] = await Promise.all([
+   getDocs(sentQuery), getDocs(receivedQuery)
+  ]);
+
+  $("sentList").innerHTML = "";
+  $("receivedList").innerHTML = "";
+
+  if(sentSnap.empty) $("sentList").textContent = "No letters sent yet.";
+
+  sentSnap.forEach(snap => {
+   const data = snap.data();
+   const item = document.createElement("div");
+   item.className = "letter";
+   const heading = document.createElement("h3");
+   heading.textContent = data.title;
+   const info = document.createElement("p");
+   info.className = "status";
+   info.textContent = "Opens: " + dateText(data.openAt);
+   const button = document.createElement("button");
+   button.textContent = "Read your letter";
+   button.onclick = () => openLetter(snap.id);
+   item.append(heading,info,button);
+   $("sentList").append(item);
+  });
+
+  if(receivedSnap.empty) $("receivedList").textContent = "No letters for you yet.";
+
+  receivedSnap.forEach(snap => {
+   const data = snap.data();
+   const item = document.createElement("div");
+   item.className = "letter";
+   const heading = document.createElement("h3");
+   heading.textContent = "✉ Sealed letter";
+   const info = document.createElement("p");
+   info.className = "status";
+   const button = document.createElement("button");
+   const unlocked = data.openAt.toMillis() <= Date.now();
+
+   if(unlocked){
+    info.textContent = "This letter is ready to open.";
+    button.textContent = "Open letter";
+    button.onclick = () => openLetter(snap.id);
+   } else {
+    info.textContent = "Unlocks: " + dateText(data.openAt);
+    button.textContent = "Not yet";
+    button.disabled = true;
+   }
+   item.append(heading,info,button);
+   $("receivedList").append(item);
+  });
+
+ } catch(e){
+  $("sentList").textContent = errorText(e);
+  $("receivedList").textContent = errorText(e);
+ }
 }
-showLetters();
+
+async function openLetter(id){
+ try {
+  const snap = await getDoc(doc(db,"letterContent",id));
+  if(!snap.exists()) throw new Error("Letter not found.");
+  const data = snap.data();
+  $("readTitle").textContent = data.title;
+  $("readDate").textContent = "Opened from Letters in Time";
+  $("message").textContent = data.body;
+  hide("app"); show("reader");
+ } catch(e){
+  alert("This letter is still locked, or you don't have permission to read it.");
+ }
+}
+
+$("back").onclick = () => {
+ hide("reader"); show("app");
+};
+$("refresh").onclick = loadLetters;
 </script>
 </body>
 </html>
+
